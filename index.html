@@ -228,6 +228,59 @@ function startMusic() {
           .catch(() => { /* autoplay blocked — retried on next press */ });
   else musicStarted = true;
 }
+/* ---------------------------------------------------------
+   NASA HISTORICAL RADIO CHATTER
+   Random clips from https://www.nasa.gov/historical-sounds/
+   every 5-15 s during flight, at 20% volume. A new clip
+   replaces the current one, like switching radio channels.
+   --------------------------------------------------------- */
+const NASA_BASE = 'https://www.nasa.gov/wp-content/uploads/2015/01/';
+const NASA_SOUNDS = [
+  '569462main_eagle_has_landed.mp3', '574928main_houston_problem.mp3',
+  '577774main_STS-135Launchringtone-v2.mp3', '578358main_kepler_star_KIC12268220C.mp3',
+  '578359main_kepler_star_KIC7671081B.mp3', '578626main_sputnik-beep.mp3',
+  '578628main_hskquindar.mp3', '578629main_hawquindar.mp3',
+  '581097main_STS-1_Dust-it-Off.mp3', '581549main_Apollo-8_Merry-Christmas.mp3',
+  '582362main_Sally-Ride_e-ticket.mp3', '582367main_Mercury-6_Zero-G.mp3',
+  '582368main_Mercury-6_God-Speed.mp3', '582369main_Mercury-4_Clock-Started.mp3',
+  '582370main_mercury_Cooper_Orbit-Comments.mp3', '582371main_Aurora-7_Liftoff.mp3',
+  '582374main_Aurora-7_Fireflies.mp3', '582382main_Aurora-7_Guyamas-Greeting.mp3',
+  '583775main_lcross_marmie_water_moon.mp3', '584791main_spookysaturn.mp3',
+  '584795main_saturn_radio_waves.mp3', '584796main_enceladus.mp3',
+  '584851main_Apollo-12_Cardiac-Sim.mp3', '584852main_Apollo-12_All-Weather-Testing.mp3',
+  '586447main_JFKwechoosemoonspeech.mp3', '590189main_ringtone_131_launchNats.mp3',
+  '590196main_ringtone_135_landingCommanderComments.mp3', '590316main_ringtone_135_landingNaviusComments.mp3',
+  '590318main_ringtone_135_launch.mp3', '590320main_ringtone_apollo11_countdown.mp3',
+  '590325main_ringtone_kennedy_WeChoose.mp3', '590327main_ringtone_landingGearDrop.mp3',
+  '590329main_ringtone_SDO_launchNats.mp3', '590331main_ringtone_smallStep.mp3',
+  '590333main_ringtone_eagleHasLanded_extended.mp3', '591240main_JFKmoonspeech.mp3',
+  '598980main_stardust_tempel1.mp3', '603921main_voyager_jupiter_lightning.mp3',
+  '639893main_Good_Picture_of_Steve.mp3', '639896main_Houston_Discovery_2.mp3',
+  '639898main_Houston_Discovery.mp3', '639900main_How_do_you_Read.mp3',
+  '640148main_APU20Shutdown.mp3', '640149main_Computers20are20in20Control.mp3',
+  '640150main_Go20at20Throttle20Up.mp3', '640151main_Go20at20Throttle20Up202.mp3',
+  '640164main_Go20for20Deploy.mp3', '640165main_Lookin20At20It.mp3',
+  '640166main_MECO.mp3', '640167main_Nice20to20be20in20Orbit.mp3',
+  '640168main_On20its20way20to20Orbit.mp3', '640169main_Press20to20ATO.mp3',
+  '640170main_Roger20Roll.mp3', '640173main_Vector20Transfer.mp3',
+  '640174main_Wheel20Stop.mp3', '640392main_STS-26_Liftoff.mp3',
+  '640393main_STS-41D_Liftoff.mp3', '663784main_SLS_Audio_D.mp3',
+  '693857main_emfisis_chorus_1.mp3', 'sofia_takeoff_audio.mp3',
+];
+let nasaAudio = null;
+let nasaTimer = 5 + Math.random() * 10;
+function updateNasaChatter(dt) {
+  if (game.state !== ST_PLAY) return;
+  nasaTimer -= dt;
+  if (nasaTimer > 0) return;
+  nasaTimer = 5 + Math.random() * 10;   // next clip in 5-15 s
+  if (nasaAudio) { nasaAudio.pause(); nasaAudio = null; }
+  const url = NASA_BASE + NASA_SOUNDS[Math.floor(Math.random() * NASA_SOUNDS.length)];
+  nasaAudio = new Audio(url);
+  nasaAudio.volume = 0.2;
+  nasaAudio.play().catch(() => { /* network / autoplay hiccup — next clip will retry */ });
+}
+
 volSlider.addEventListener('input', () => {
   music.volume = volSlider.value / 100;
   localStorage.setItem('llvol', volSlider.value);
@@ -285,48 +338,141 @@ function sfxRcs() {
   src.start();
 }
 
-// Explosion: big noise burst with falling lowpass + sub thump
+// Explosion: layered — sharp crack, main boom with falling lowpass,
+// deep sub drop, ringing metal debris, long rumble tail, delayed echo
 function sfxExplosion() {
   if (!actx) return;
   const now = actx.currentTime;
-  const src = actx.createBufferSource();
-  src.buffer = makeNoiseBuffer(1.6);
-  const lp = actx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.setValueAtTime(3000, now);
-  lp.frequency.exponentialRampToValueAtTime(60, now + 1.4);
-  const g = actx.createGain();
-  g.gain.setValueAtTime(1.0, now);
-  g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
-  src.connect(lp); lp.connect(g); g.connect(masterGain);
-  src.start();
-  // sub thump
-  const osc = actx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(90, now);
-  osc.frequency.exponentialRampToValueAtTime(28, now + 0.5);
-  const og = actx.createGain();
-  og.gain.setValueAtTime(0.8, now);
-  og.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-  osc.connect(og); og.connect(masterGain);
-  osc.start(now); osc.stop(now + 0.7);
+
+  // 1) initial crack — instant high-passed noise snap
+  {
+    const src = actx.createBufferSource();
+    src.buffer = makeNoiseBuffer(0.12);
+    const hp = actx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 1500;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(1.0, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    src.connect(hp); hp.connect(g); g.connect(masterGain);
+    src.start(now);
+  }
+
+  // 2) main boom — noise with sweeping lowpass
+  {
+    const src = actx.createBufferSource();
+    src.buffer = makeNoiseBuffer(2.2);
+    const lp = actx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(4500, now);
+    lp.frequency.exponentialRampToValueAtTime(50, now + 2.0);
+    const g = actx.createGain();
+    g.gain.setValueAtTime(1.1, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+    src.connect(lp); lp.connect(g); g.connect(masterGain);
+    src.start(now);
+  }
+
+  // 3) sub-bass drop — the punch you feel
+  {
+    const osc = actx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(22, now + 0.9);
+    const og = actx.createGain();
+    og.gain.setValueAtTime(1.0, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+    osc.connect(og); og.connect(masterGain);
+    osc.start(now); osc.stop(now + 1.1);
+  }
+
+  // 4) ringing metal debris — detuned pings scattered over the first second
+  for (let i = 0; i < 6; i++) {
+    const t = now + 0.12 + Math.random() * 0.8;
+    const osc = actx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = 350 + Math.random() * 1400;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.06 + Math.random() * 0.07, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.25 + Math.random() * 0.3);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(t); osc.stop(t + 0.7);
+  }
+
+  // 5) delayed echo boom — the valley answering back
+  {
+    const t = now + 0.55;
+    const src = actx.createBufferSource();
+    src.buffer = makeNoiseBuffer(1.4);
+    const lp = actx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, t);
+    lp.frequency.exponentialRampToValueAtTime(45, t + 1.2);
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.35, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+    src.connect(lp); lp.connect(g); g.connect(masterGain);
+    src.start(t);
+  }
+
+  // 6) long low rumble tail
+  {
+    const src = actx.createBufferSource();
+    src.buffer = makeNoiseBuffer(3.0);
+    const lp = actx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 120;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.5, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.8);
+    src.connect(lp); lp.connect(g); g.connect(masterGain);
+    src.start(now);
+  }
 }
 
-// Successful landing: rising two-note chime, square-ish 1979 tone
+// Successful landing: warm C-major sine harmony — the notes of the
+// chord enter one by one, gently detuned in pairs, and ring out long.
 function sfxLand() {
   if (!actx) return;
   const now = actx.currentTime;
-  [[440, 0], [587, 0.12], [880, 0.24]].forEach(([f, t]) => {
-    const osc = actx.createOscillator();
-    osc.type = 'square';
-    osc.frequency.value = f;
-    const g = actx.createGain();
-    g.gain.setValueAtTime(0, now + t);
-    g.gain.linearRampToValueAtTime(0.12, now + t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + t + 0.35);
-    osc.connect(g); g.connect(masterGain);
-    osc.start(now + t); osc.stop(now + t + 0.4);
-  });
+  // C3 root + C4 E4 G4 C5 E5 arpeggio-into-chord
+  const notes = [
+    [130.81, 0.00, 0.16, 3.2],   // C3  soft foundation
+    [261.63, 0.00, 0.14, 2.8],   // C4
+    [329.63, 0.10, 0.13, 2.7],   // E4
+    [392.00, 0.20, 0.13, 2.6],   // G4
+    [523.25, 0.30, 0.11, 2.5],   // C5
+    [659.26, 0.42, 0.08, 2.4],   // E5 shimmer on top
+  ];
+  for (const [freq, t, vol, rel] of notes) {
+    // two slightly detuned sines per note for a warm chorus
+    for (const det of [-1.5, 1.5]) {
+      const osc = actx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq + det * freq / 523.25;
+      const g = actx.createGain();
+      g.gain.setValueAtTime(0, now + t);
+      g.gain.linearRampToValueAtTime(vol / 2, now + t + 0.06);
+      g.gain.setTargetAtTime(0, now + t + 0.3, rel / 4);
+      osc.connect(g); g.connect(masterGain);
+      osc.start(now + t); osc.stop(now + t + rel + 0.5);
+    }
+  }
+  // slow shimmering octave sparkle, fading in late
+  const spark = actx.createOscillator();
+  spark.type = 'sine';
+  spark.frequency.value = 1046.5;  // C6
+  const sg = actx.createGain();
+  sg.gain.setValueAtTime(0, now + 0.6);
+  sg.gain.linearRampToValueAtTime(0.04, now + 0.9);
+  sg.gain.setTargetAtTime(0, now + 1.1, 0.5);
+  const lfo = actx.createOscillator();
+  lfo.frequency.value = 5;
+  const lfoG = actx.createGain();
+  lfoG.gain.value = 0.02;
+  lfo.connect(lfoG); lfoG.connect(sg.gain);
+  spark.connect(sg); sg.connect(masterGain);
+  spark.start(now + 0.6); spark.stop(now + 3.2);
+  lfo.start(now + 0.6); lfo.stop(now + 3.2);
 }
 
 // Soft touchdown thud
@@ -435,6 +581,8 @@ const game = {
   padBonus: 1,
   landMsg: '',
   shake: 0,
+  flash: 0,       // white screen flash on crash
+  timeScale: 1,   // slow-motion factor, recovers to 1
 };
 
 const lander = {
@@ -492,6 +640,106 @@ function updateParticles(dt) {
     }
   }
 }
+/* ---------------------------------------------------------
+   CRASH DEBRIS — the lander's own wireframe segments fly
+   apart, spinning, bouncing off the terrain.
+   SHOCKWAVES — expanding white rings from the blast.
+   ---------------------------------------------------------- */
+const debris = [];
+const shockwaves = [];
+
+function spawnDebris() {
+  const pts = landerPoints();
+  const polys = [pts.body, pts.cabin, pts.legL, pts.legR, pts.footL, pts.footR, pts.nozzle];
+  for (const poly of polys) {
+    for (let i = 0; i < poly.length - 1; i++) {
+      const [x1, y1] = transformPoint(poly[i][0], poly[i][1]);
+      const [x2, y2] = transformPoint(poly[i + 1][0], poly[i + 1][1]);
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      // fly outward from the ship's center, inherit some impact velocity
+      const ox = mx - lander.x, oy = my - lander.y;
+      const d = Math.hypot(ox, oy) || 1;
+      const kick = 90 + Math.random() * 180;
+      debris.push({
+        x: mx, y: my,
+        hx: (x2 - x1) / 2, hy: (y2 - y1) / 2,   // half-vector of the segment
+        vx: ox / d * kick + lander.vx * 0.4 + (Math.random() - 0.5) * 60,
+        vy: oy / d * kick + lander.vy * 0.3 - 40 - Math.random() * 80,
+        angle: 0,
+        angVel: (Math.random() - 0.5) * 14,
+        life: 2.2 + Math.random() * 1.4,
+      });
+    }
+  }
+}
+function updateDebris(dt) {
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const p = debris[i];
+    p.life -= dt;
+    if (p.life <= 0) { debris.splice(i, 1); continue; }
+    p.vy += cfg.gravity * 6 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.angle += p.angVel * dt;
+    const gy = terrainYAt(p.x);
+    if (gy !== null && p.y > gy) {
+      p.y = gy;
+      p.vy *= -0.45;
+      p.vx *= 0.6;
+      p.angVel *= 0.6;
+      // little dust puff where it hits
+      if (Math.abs(p.vy) > 25) {
+        spawnParticle(p.x, p.y, (Math.random() - 0.5) * 40, -(10 + Math.random() * 40),
+          0.3 + Math.random() * 0.4, 0.5 + Math.random() * 1.4, 0.3 + Math.random() * 0.3, true, 60);
+      }
+    }
+  }
+}
+function drawDebris() {
+  ctx.save();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = 3;
+  for (const p of debris) {
+    ctx.globalAlpha = Math.min(1, p.life * 1.2);
+    const cos = Math.cos(p.angle), sin = Math.sin(p.angle);
+    const rx = p.hx * cos - p.hy * sin, ry = p.hx * sin + p.hy * cos;
+    ctx.beginPath();
+    ctx.moveTo(p.x - rx, p.y - ry);
+    ctx.lineTo(p.x + rx, p.y + ry);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function spawnShockwave(x, y, speed, life, width) {
+  shockwaves.push({ x, y, r: 2, speed, life, maxLife: life, width });
+}
+function updateShockwaves(dt) {
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const s = shockwaves[i];
+    s.life -= dt;
+    if (s.life <= 0) { shockwaves.splice(i, 1); continue; }
+    s.r += s.speed * dt;
+    s.speed *= Math.pow(0.5, dt);   // decelerate
+  }
+}
+function drawShockwaves() {
+  ctx.save();
+  ctx.strokeStyle = '#fff';
+  for (const s of shockwaves) {
+    const a = s.life / s.maxLife;
+    ctx.globalAlpha = a * a * 0.9;
+    ctx.lineWidth = s.width * a;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawParticles() {
   for (const p of particles) {
     const a = p.fade ? (p.life / p.maxLife) : 1;
@@ -773,6 +1021,10 @@ function loadLevel(n) {
   lander.maxFuel = Math.round(cfg.fuel * DIFFS[game.difficulty].fuel);
   lander.fuel = lander.maxFuel;
   particles.length = 0;
+  debris.length = 0;
+  shockwaves.length = 0;
+  game.flash = 0;
+  game.timeScale = 1;
   zoom = 1;
   game.state = ST_LEVELINTRO;
   game.stateTime = 0;
@@ -781,28 +1033,40 @@ function respawn() {
   resetLander();
   lander.fuel = lander.maxFuel;
   particles.length = 0;
+  debris.length = 0;
+  shockwaves.length = 0;
+  game.flash = 0;
+  game.timeScale = 1;
   zoom = 1;
   game.state = ST_LEVELINTRO;
   game.stateTime = 0;
 }
 
 function doCrash() {
+  spawnDebris();               // break the ship into its own wireframe pieces
   lander.alive = false;
   game.state = ST_CRASHED;
   game.stateTime = 0;
   game.lives--;
-  game.shake = 1;
+  game.shake = 2.2;
+  game.flash = 1;
+  game.timeScale = 0.25;       // brief slow motion, recovers in update()
   setThrustLevel(0);
   sfxExplosion();
-  // big white explosion — many circles
-  burst(lander.x, lander.y, 60, 30, 260, 0.8, 3.5, 0.5, 1.6, 60);
-  burst(lander.x, lander.y, 25, 10, 90, 2, 6, 0.8, 2.2, 30);
-  // debris sparks
-  for (let i = 0; i < 22; i++) {
+  // expanding blast rings
+  spawnShockwave(lander.x, lander.y, 600, 0.8, 3.5);
+  spawnShockwave(lander.x, lander.y, 320, 1.3, 2.2);
+  spawnShockwave(lander.x, lander.y, 160, 2.0, 1.4);
+  // fireball core — big bright slow circles
+  burst(lander.x, lander.y, 40, 8, 70, 3, 8, 0.7, 1.8, 20);
+  // main blast — many fast circles
+  burst(lander.x, lander.y, 110, 40, 380, 0.8, 3.5, 0.5, 1.8, 60);
+  // hot sparks with gravity, arcing down
+  for (let i = 0; i < 45; i++) {
     const a = Math.random() * Math.PI * 2;
-    const s = 60 + Math.random() * 220;
-    spawnParticle(lander.x, lander.y, Math.cos(a)*s, Math.sin(a)*s - 60,
-      1 + Math.random() * 1.6, 0.6 + Math.random() * 1.4, 0.9, true, 160);
+    const s = 80 + Math.random() * 320;
+    spawnParticle(lander.x, lander.y, Math.cos(a)*s, Math.sin(a)*s - 80,
+      1 + Math.random() * 2.2, 0.5 + Math.random() * 1.6, 0.9, true, 200);
   }
 }
 
@@ -826,15 +1090,25 @@ function doLand(pad) {
   // landing dust — soft white puffs outward along ground
   const [fl, fr] = landerFeetWorld();
   for (const f of [fl, fr]) {
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 22; i++) {
       const dir = f === fl ? -1 : 1;
       spawnParticle(f[0], f[1],
-        dir * (20 + Math.random() * 90), -(5 + Math.random() * 30),
-        0.5 + Math.random() * 0.9, 0.8 + Math.random() * 2.4,
+        dir * (20 + Math.random() * 110), -(5 + Math.random() * 35),
+        0.5 + Math.random() * 1.1, 0.8 + Math.random() * 2.6,
         0.25 + Math.random() * 0.5, true, 50);
     }
   }
-  setTimeout(() => sfxFanfare(), 500);
+  // one soft, slow halo ring blooming out from the ship
+  spawnShockwave(lander.x, lander.y - lander.size * 0.3, 90, 1.6, 1.2);
+  // gentle dome of drifting motes around the ship
+  for (let i = 0; i < 26; i++) {
+    const a = Math.PI + Math.random() * Math.PI;   // upper half circle
+    const s = 15 + Math.random() * 45;
+    spawnParticle(lander.x, lander.y,
+      Math.cos(a) * s, Math.sin(a) * s * 0.7,
+      1.2 + Math.random() * 1.4, 0.5 + Math.random() * 1.6,
+      0.3 + Math.random() * 0.5, true, -8);
+  }
 }
 
 /* =========================================================
@@ -944,8 +1218,13 @@ function rcsPuff(dir) {
 function update(dt) {
   game.stateTime += dt;
   game.shake = Math.max(0, game.shake - dt * 2);
+  game.flash = Math.max(0, game.flash - dt * 2.5);
+  game.timeScale += (1 - game.timeScale) * Math.min(1, dt * 1.6);
   updateZoom(dt);
+  updateNasaChatter(dt);
   updateParticles(dt);
+  updateDebris(dt);
+  updateShockwaves(dt);
 
   switch (game.state) {
     case ST_LEVELINTRO:
@@ -955,6 +1234,22 @@ function update(dt) {
       updatePlay(dt);
       break;
     case ST_LANDED:
+      // celebration sparkles: tiny bright motes rising around the ship
+      if (game.stateTime < 2.2) {
+        if (Math.random() < 0.65) {
+          const dx = (Math.random() - 0.5) * lander.size * 7;
+          spawnParticle(lander.x + dx, lander.y + lander.size * (0.8 - Math.random() * 2.2),
+            (Math.random() - 0.5) * 12, -(18 + Math.random() * 45),
+            0.9 + Math.random() * 1.3, 0.4 + Math.random() * 1.3,
+            0.5 + Math.random() * 0.5, true, -12);
+        }
+        // occasional brighter pop above the ship
+        if (Math.random() < 0.06) {
+          burst(lander.x + (Math.random() - 0.5) * 60,
+            lander.y - 30 - Math.random() * 50,
+            10, 10, 55, 0.4, 1.6, 0.5, 1.1, 15);
+        }
+      }
       if (game.stateTime > 2.8) {
         if (game.level >= MAX_LEVEL) {
           game.state = ST_WIN; game.stateTime = 0;
@@ -965,6 +1260,19 @@ function update(dt) {
       }
       break;
     case ST_CRASHED:
+      // secondary pops and lingering smoke during the first second
+      if (game.stateTime < 1.0 && Math.random() < 0.25) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.random() * 45;
+        burst(lander.x + Math.cos(a) * d, lander.y + Math.sin(a) * d,
+          8, 15, 120, 0.8, 3, 0.4, 1.2, 40);
+      }
+      if (game.stateTime < 2.2 && Math.random() < 0.35) {
+        spawnParticle(lander.x + (Math.random() - 0.5) * 30, lander.y,
+          (Math.random() - 0.5) * 15, -(15 + Math.random() * 35),
+          1.2 + Math.random() * 1.5, 2 + Math.random() * 4,
+          0.12 + Math.random() * 0.2, true, -10);
+      }
       if (game.stateTime > 2.6) {
         if (game.lives <= 0) {
           game.state = ST_GAMEOVER; game.stateTime = 0;
@@ -1283,9 +1591,18 @@ function draw() {
     ctx.save();
     applyCamera();
     drawTerrain();
+    drawShockwaves();
     drawParticles();
+    drawDebris();
     drawLander();
     ctx.restore();
+    // white crash flash
+    if (game.flash > 0) {
+      ctx.fillStyle = '#fff';
+      ctx.globalAlpha = game.flash * game.flash * 0.85;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
     // screen-space layer
     drawHUD();
     drawStateOverlays();
@@ -1303,6 +1620,7 @@ function frame(now) {
   let dt = (now - last) / 1000;
   last = now;
   if (dt > 0.05) dt = 0.05;
+  dt *= game.timeScale;   // slow motion during crashes
   time += dt;
   update(dt);
   draw();
