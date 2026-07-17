@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>LOONAR LANDER 1979</title>
+<style>
+  html, body {
+    margin: 0; padding: 0;
+    background: #000;
+    overflow: hidden;
+    width: 100%; height: 100%;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas {
+    display: block;
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+    background: #000;
+    cursor: crosshair;
+  }
+  #vol {
+    position: fixed;
+    right: 14px; bottom: 12px;
+    width: 90px; height: 18px;
+    margin: 0;
+    opacity: 0.25;
+    transition: opacity 0.25s;
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    z-index: 10;
+  }
+  #vol:hover, #vol:active { opacity: 0.85; }
+  #vol::-webkit-slider-runnable-track {
+    height: 2px; background: #fff;
+  }
+  #vol::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: #000;
+    border: 1.5px solid #fff;
+    margin-top: -4px;
+  }
+  #vol::-moz-range-track {
+    height: 2px; background: #fff;
+  }
+  #vol::-moz-range-thumb {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #000;
+    border: 1.5px solid #fff;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<input type="range" id="vol" min="0" max="100" value="50" aria-label="Music volume">
+<script>
+'use strict';
+
+/* =========================================================
+   LUNAR LANDER — 1979 ATARI STYLE CLONE
+   Black & white vector graphics, generative audio,
+   original stroke vector font, 15 levels.
+   ========================================================= */
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* =========================================================
+   ORIGINAL VECTOR STROKE FONT
+   Each glyph: list of polylines in a 4x6 unit cell.
+   ========================================================= */
+const FONT = {
+  'A': [[[0,6],[0,2],[2,0],[4,2],[4,6]],[[0,3.5],[4,3.5]]],
+  'B': [[[0,0],[0,6],[3,6],[4,5],[4,3.5],[3,3],[0,3]],[[3,3],[4,2.5],[4,1],[3,0],[0,0]]],
+  'C': [[[4,1],[3,0],[1,0],[0,1],[0,5],[1,6],[3,6],[4,5]]],
+  'D': [[[0,0],[0,6],[2.5,6],[4,4.5],[4,1.5],[2.5,0],[0,0]]],
+  'E': [[[4,0],[0,0],[0,6],[4,6]],[[0,3],[3,3]]],
+  'F': [[[4,0],[0,0],[0,6]],[[0,3],[3,3]]],
+  'G': [[[4,1],[3,0],[1,0],[0,1],[0,5],[1,6],[3,6],[4,5],[4,3.5],[2.5,3.5]]],
+  'H': [[[0,0],[0,6]],[[4,0],[4,6]],[[0,3],[4,3]]],
+  'I': [[[1,0],[3,0]],[[2,0],[2,6]],[[1,6],[3,6]]],
+  'J': [[[3,0],[3,5],[2,6],[1,6],[0,5]]],
+  'K': [[[0,0],[0,6]],[[4,0],[0,3],[4,6]]],
+  'L': [[[0,0],[0,6],[4,6]]],
+  'M': [[[0,6],[0,0],[2,2.5],[4,0],[4,6]]],
+  'N': [[[0,6],[0,0],[4,6],[4,0]]],
+  'O': [[[1,0],[3,0],[4,1],[4,5],[3,6],[1,6],[0,5],[0,1],[1,0]]],
+  'P': [[[0,6],[0,0],[3,0],[4,1],[4,2.5],[3,3.5],[0,3.5]]],
+  'Q': [[[1,0],[3,0],[4,1],[4,5],[3,6],[1,6],[0,5],[0,1],[1,0]],[[2.5,4.5],[4,6.5]]],
+  'R': [[[0,6],[0,0],[3,0],[4,1],[4,2.5],[3,3.5],[0,3.5]],[[2,3.5],[4,6]]],
+  'S': [[[4,1],[3,0],[1,0],[0,1],[0,2],[1,3],[3,3],[4,4],[4,5],[3,6],[1,6],[0,5]]],
+  'T': [[[0,0],[4,0]],[[2,0],[2,6]]],
+  'U': [[[0,0],[0,5],[1,6],[3,6],[4,5],[4,0]]],
+  'V': [[[0,0],[2,6],[4,0]]],
+  'W': [[[0,0],[0.7,6],[2,3.5],[3.3,6],[4,0]]],
+  'X': [[[0,0],[4,6]],[[4,0],[0,6]]],
+  'Y': [[[0,0],[2,3],[4,0]],[[2,3],[2,6]]],
+  'Z': [[[0,0],[4,0],[0,6],[4,6]]],
+  '0': [[[1,0],[3,0],[4,1],[4,5],[3,6],[1,6],[0,5],[0,1],[1,0]],[[3.3,0.8],[0.7,5.2]]],
+  '1': [[[1,1],[2,0],[2,6]],[[1,6],[3,6]]],
+  '2': [[[0,1],[1,0],[3,0],[4,1],[4,2],[0,6],[4,6]]],
+  '3': [[[0,0],[4,0],[2,2.5],[4,3.5],[4,5],[3,6],[1,6],[0,5]]],
+  '4': [[[3,6],[3,0],[0,4],[4,4]]],
+  '5': [[[4,0],[0,0],[0,2.5],[3,2.5],[4,3.5],[4,5],[3,6],[1,6],[0,5]]],
+  '6': [[[3,0],[1,0],[0,1],[0,5],[1,6],[3,6],[4,5],[4,3.5],[3,2.8],[0,2.8]]],
+  '7': [[[0,0],[4,0],[1.5,6]]],
+  '8': [[[1,0],[3,0],[4,1],[4,2],[3,3],[1,3],[0,4],[0,5],[1,6],[3,6],[4,5],[4,4],[3,3]],[[1,3],[0,2],[0,1],[1,0]]],
+  '9': [[[4,3.2],[1,3.2],[0,2.5],[0,1],[1,0],[3,0],[4,1],[4,5],[3,6],[1,6]]],
+  '.': [[[1.8,5.6],[2.2,5.6],[2.2,6],[1.8,6],[1.8,5.6]]],
+  ',': [[[2.2,5.5],[1.6,6.8]]],
+  ':': [[[1.8,1.5],[2.2,1.5],[2.2,1.9],[1.8,1.9],[1.8,1.5]],[[1.8,4.5],[2.2,4.5],[2.2,4.9],[1.8,4.9],[1.8,4.5]]],
+  '-': [[[0.8,3],[3.2,3]]],
+  '+': [[[0.8,3],[3.2,3]],[[2,1.8],[2,4.2]]],
+  '!': [[[2,0],[2,4]],[[1.8,5.6],[2.2,5.6],[2.2,6],[1.8,6],[1.8,5.6]]],
+  '?': [[[0,1],[1,0],[3,0],[4,1],[4,2],[2,3.2],[2,4.2]],[[1.8,5.6],[2.2,5.6],[2.2,6],[1.8,6],[1.8,5.6]]],
+  '/': [[[3.5,0],[0.5,6]]],
+  '%': [[[3.5,0],[0.5,6]],[[0.5,0],[1.3,0],[1.3,1],[0.5,1],[0.5,0]],[[2.7,5],[3.5,5],[3.5,6],[2.7,6],[2.7,5]]],
+  '×': [[[0.8,1.8],[3.2,4.2]],[[3.2,1.8],[0.8,4.2]]],
+  '(': [[[2.8,0],[1.8,1.5],[1.8,4.5],[2.8,6]]],
+  ')': [[[1.2,0],[2.2,1.5],[2.2,4.5],[1.2,6]]],
+  '"': [[[1.2,0],[1.2,1.4]],[[2.8,0],[2.8,1.4]]],
+  "'": [[[2,0],[2,1.4]]],
+  '>': [[[1,1],[3.4,3],[1,5]]],
+  '<': [[[3,1],[0.6,3],[3,5]]],
+  '=': [[[0.8,2.2],[3.2,2.2]],[[0.8,3.8],[3.2,3.8]]],
+  ' ': []
+};
+
+function drawText(str, x, y, size, opts = {}) {
+  const scale = size / 6;
+  const cw = 5.6 * scale;   // cell width incl. spacing
+  const align = opts.align || 'left';
+  const totalW = str.length * cw - 1.6 * scale;
+  let sx = x;
+  if (align === 'center') sx = x - totalW / 2;
+  else if (align === 'right') sx = x - totalW;
+  ctx.save();
+  ctx.strokeStyle = opts.color || '#fff';
+  ctx.lineWidth = opts.lineWidth || Math.max(1, size / 9);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
+  if (opts.glow) {
+    ctx.shadowColor = '#fff';
+    ctx.shadowBlur = opts.glow;
+  }
+  for (let i = 0; i < str.length; i++) {
+    const g = FONT[str[i].toUpperCase()];
+    if (!g) continue;
+    const gx = sx + i * cw;
+    for (const line of g) {
+      ctx.beginPath();
+      for (let j = 0; j < line.length; j++) {
+        const px = gx + line[j][0] * scale;
+        const py = y + line[j][1] * scale;
+        if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  return totalW;
+}
+function textWidth(str, size) {
+  const scale = size / 6;
+  return str.length * 5.6 * scale - 1.6 * scale;
+}
+
+/* =========================================================
+   GENERATIVE AUDIO — all sounds synthesized live
+   ========================================================= */
+const AudioCtor = window.AudioContext || window.webkitAudioContext;
+let actx = null;
+let masterGain = null;
+let thrustNodes = null;
+
+function initAudio() {
+  if (actx) return;
+  actx = new AudioCtor();
+  masterGain = actx.createGain();
+  masterGain.gain.value = 0.5;
+  masterGain.connect(actx.destination);
+}
+function ensureAudio() {
+  if (!actx) initAudio();
+  if (actx.state === 'suspended') actx.resume();
+  startMusic();
+}
+
+/* ---------------------------------------------------------
+   BACKGROUND MUSIC — loops forever, survives game over /
+   new game (never paused once started). Volume via slider.
+   --------------------------------------------------------- */
+const music = new Audio('https://enzocage.de/sphericlounge/mp3/spheric_lounge_albedo_main_beam.mp3');
+music.loop = true;
+music.preload = 'auto';
+const volSlider = document.getElementById('vol');
+const savedVol = localStorage.getItem('llvol');
+volSlider.value = savedVol !== null ? savedVol : 50;
+music.volume = volSlider.value / 100;
+let musicStarted = false;
+function startMusic() {
+  if (musicStarted) return;
+  const p = music.play();
+  if (p) p.then(() => { musicStarted = true; })
+          .catch(() => { /* autoplay blocked — retried on next press */ });
+  else musicStarted = true;
+}
+volSlider.addEventListener('input', () => {
+  music.volume = volSlider.value / 100;
+  localStorage.setItem('llvol', volSlider.value);
+});
+// keep slider drags from reaching the game's touch controls
+for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown']) {
+  volSlider.addEventListener(ev, e => e.stopPropagation());
+}
+
+function makeNoiseBuffer(seconds) {
+  const len = Math.floor(actx.sampleRate * seconds);
+  const buf = actx.createBuffer(1, len, actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  return buf;
+}
+
+// Continuous thruster rumble: filtered noise, gain modulated by throttle
+function startThrust() {
+  if (!actx || thrustNodes) return;
+  const src = actx.createBufferSource();
+  src.buffer = makeNoiseBuffer(2);
+  src.loop = true;
+  const bp = actx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 130;
+  bp.Q.value = 0.6;
+  const lp = actx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 900;
+  const g = actx.createGain();
+  g.gain.value = 0;
+  src.connect(bp); bp.connect(lp); lp.connect(g); g.connect(masterGain);
+  src.start();
+  thrustNodes = { src, g, bp };
+}
+function setThrustLevel(t) {
+  if (!thrustNodes) return;
+  const now = actx.currentTime;
+  thrustNodes.g.gain.setTargetAtTime(t * 0.85, now, 0.04);
+  thrustNodes.bp.frequency.setTargetAtTime(110 + t * 160 + Math.random() * 30, now, 0.05);
+}
+
+// Short rotation-thruster puff
+function sfxRcs() {
+  if (!actx) return;
+  const src = actx.createBufferSource();
+  src.buffer = makeNoiseBuffer(0.08);
+  const hp = actx.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 1800;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.12, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.07);
+  src.connect(hp); hp.connect(g); g.connect(masterGain);
+  src.start();
+}
+
+// Explosion: big noise burst with falling lowpass + sub thump
+function sfxExplosion() {
+  if (!actx) return;
+  const now = actx.currentTime;
+  const src = actx.createBufferSource();
+  src.buffer = makeNoiseBuffer(1.6);
+  const lp = actx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(3000, now);
+  lp.frequency.exponentialRampToValueAtTime(60, now + 1.4);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(1.0, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+  src.connect(lp); lp.connect(g); g.connect(masterGain);
+  src.start();
+  // sub thump
+  const osc = actx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(90, now);
+  osc.frequency.exponentialRampToValueAtTime(28, now + 0.5);
+  const og = actx.createGain();
+  og.gain.setValueAtTime(0.8, now);
+  og.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+  osc.connect(og); og.connect(masterGain);
+  osc.start(now); osc.stop(now + 0.7);
+}
+
+// Successful landing: rising two-note chime, square-ish 1979 tone
+function sfxLand() {
+  if (!actx) return;
+  const now = actx.currentTime;
+  [[440, 0], [587, 0.12], [880, 0.24]].forEach(([f, t]) => {
+    const osc = actx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.value = f;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, now + t);
+    g.gain.linearRampToValueAtTime(0.12, now + t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + t + 0.35);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(now + t); osc.stop(now + t + 0.4);
+  });
+}
+
+// Soft touchdown thud
+function sfxThud() {
+  if (!actx) return;
+  const now = actx.currentTime;
+  const osc = actx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(120, now);
+  osc.frequency.exponentialRampToValueAtTime(45, now + 0.15);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.4, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+  osc.connect(g); g.connect(masterGain);
+  osc.start(now); osc.stop(now + 0.25);
+}
+
+// UI beep
+function sfxBeep(freq = 660, dur = 0.07, vol = 0.1) {
+  if (!actx) return;
+  const now = actx.currentTime;
+  const osc = actx.createOscillator();
+  osc.type = 'square';
+  osc.frequency.value = freq;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(vol, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  osc.connect(g); g.connect(masterGain);
+  osc.start(now); osc.stop(now + dur + 0.02);
+}
+
+// Low fuel warning
+function sfxWarn() { sfxBeep(220, 0.12, 0.14); }
+
+// Level fanfare
+function sfxFanfare() {
+  if (!actx) return;
+  const now = actx.currentTime;
+  [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.32]].forEach(([f, t]) => {
+    const osc = actx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = f;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, now + t);
+    g.gain.linearRampToValueAtTime(0.14, now + t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + t + 0.45);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(now + t); osc.stop(now + t + 0.5);
+  });
+}
+
+/* =========================================================
+   SEEDED RANDOM (deterministic terrain per level)
+   ========================================================= */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* =========================================================
+   LEVEL DEFINITIONS — 15 levels, progressing difficulty
+   ========================================================= */
+function levelConfig(n) { // n = 1..15
+  const t = (n - 1) / 14; // 0..1
+  return {
+    gravity: 14 + t * 26,                    // px/s^2 upward difficulty
+    fuel: Math.round(1000 - t * 550),        // starting fuel
+    roughness: 0.6 + t * 0.6,                // terrain jaggedness
+    padCount: n < 4 ? 3 : (n < 9 ? 2 : (n < 13 ? 2 : 1)),
+    padWidthMin: Math.max(26, 68 - n * 3),   // narrowest pad
+    padWidthMax: Math.max(38, 110 - n * 5),
+    maxLandVy: Math.max(16, 34 - t * 14),    // max safe vertical speed
+    maxLandVx: Math.max(10, 20 - t * 8),
+    maxLandAngle: Math.max(0.10, 0.30 - t * 0.16), // radians
+    wind: n >= 6 ? (n - 5) * 1.1 : 0,        // horizontal drift force
+    seed: 7919 * n + 1979,
+    peaks: 3 + Math.floor(t * 4),            // mountain count
+  };
+}
+const MAX_LEVEL = 15;
+
+/* =========================================================
+   GAME STATE
+   ========================================================= */
+const ST_TITLE = 0, ST_PLAY = 1, ST_LANDED = 2, ST_CRASHED = 3, ST_GAMEOVER = 4, ST_WIN = 5, ST_LEVELINTRO = 6;
+
+const DIFFS = [
+  { name: 'LOW',  fuel: 1.6 },
+  { name: 'MID',  fuel: 1.0 },
+  { name: 'HIGH', fuel: 0.65 },
+];
+
+const game = {
+  state: ST_TITLE,
+  difficulty: 1,          // index into DIFFS, default MID
+  level: 1,
+  score: 0,
+  lives: 3,
+  hi: parseInt(localStorage.getItem('llhi') || '0', 10),
+  stateTime: 0,
+  padBonus: 1,
+  landMsg: '',
+  shake: 0,
+};
+
+const lander = {
+  x: 0, y: 0, vx: 0, vy: 0,
+  angle: 0, angVel: 0,
+  fuel: 1000, maxFuel: 1000,
+  thrusting: 0,     // 0..1
+  alive: true,
+  landed: false,
+  size: 11,          // half-size scale
+};
+
+let terrain = [];   // array of {x,y}
+let pads = [];      // array of {x1,x2,y,mult}
+let spawnX = 0;     // start position, far from the pads
+let stars = [];
+let cfg = levelConfig(1);
+let lowFuelTimer = 0;
+
+/* =========================================================
+   PARTICLES — all white circles, varied brightness & size
+   ========================================================= */
+const particles = [];
+function spawnParticle(x, y, vx, vy, life, size, bright, fade = true, gravity = 0) {
+  particles.push({ x, y, vx, vy, life, maxLife: life, size, bright, fade, gravity });
+}
+function burst(x, y, count, speedMin, speedMax, sizeMin, sizeMax, lifeMin, lifeMax, gravity = 0) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = speedMin + Math.random() * (speedMax - speedMin);
+    spawnParticle(
+      x, y,
+      Math.cos(a) * s, Math.sin(a) * s,
+      lifeMin + Math.random() * (lifeMax - lifeMin),
+      sizeMin + Math.random() * (sizeMax - sizeMin),
+      0.4 + Math.random() * 0.6,
+      true, gravity
+    );
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    p.vy += p.gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    // bounce dust off terrain a bit
+    const gy = terrainYAt(p.x);
+    if (gy !== null && p.y > gy) {
+      p.y = gy;
+      p.vy *= -0.3;
+      p.vx *= 0.7;
+    }
+  }
+}
+function drawParticles() {
+  for (const p of particles) {
+    const a = p.fade ? (p.life / p.maxLife) : 1;
+    ctx.globalAlpha = Math.max(0, Math.min(1, a * p.bright));
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* =========================================================
+   TERRAIN GENERATION
+   ========================================================= */
+function generateTerrain() {
+  const rand = mulberry32(cfg.seed);
+  terrain = [];
+  pads = [];
+  const groundBase = H * 0.78;
+  const segW = 14;
+  const n = Math.ceil(W / segW) + 2;
+
+  // layered ridge noise: broad mountain range + secondary ridges + jitter
+  let heights = new Array(n);
+  let y = groundBase + (rand() - 0.5) * 60;
+  const phase2 = rand() * Math.PI * 2;
+  for (let i = 0; i < n; i++) {
+    const range = Math.sin(i / n * Math.PI * cfg.peaks + rand() * 0.5) * H * 0.36 * cfg.roughness;
+    const ridge = Math.sin(i * 0.32 + phase2) * H * 0.08 * cfg.roughness;
+    y += (rand() - 0.5) * 55 * cfg.roughness;
+    // pull back toward base minus mountain profile
+    y += (groundBase - range - ridge - y) * 0.3;
+    y = Math.max(H * 0.14, Math.min(H * 0.94, y));
+    heights[i] = y;
+  }
+
+  // carve landing pads (flat spots)
+  const padSlots = [];
+  for (let p = 0; p < cfg.padCount; p++) {
+    const pw = cfg.padWidthMin + rand() * (cfg.padWidthMax - cfg.padWidthMin);
+    const segs = Math.max(2, Math.round(pw / segW));
+    let start;
+    let tries = 0;
+    do {
+      start = 2 + Math.floor(rand() * (n - segs - 4));
+      tries++;
+    } while (tries < 40 && padSlots.some(s => Math.abs(s.start - start) < segs + 6));
+    padSlots.push({ start, segs });
+    const py = heights[start];
+    for (let i = start; i <= start + segs && i < n; i++) heights[i] = py;
+    // score multiplier: narrower pad = higher
+    const mult = pw < 40 ? 4 : (pw < 60 ? 3 : (pw < 85 ? 2 : 1));
+    pads.push({ x1: start * segW, x2: (start + segs) * segW, y: py, mult });
+  }
+
+  for (let i = 0; i < n; i++) terrain.push({ x: i * segW, y: heights[i] });
+
+  // spawn point: the spot farthest from every pad, so the player has to
+  // fly sideways across the mountain range to reach a landing site
+  let bestX = W / 2, bestD = -1;
+  for (let i = 3; i < n - 3; i++) {
+    const x = i * segW;
+    let d = Infinity;
+    for (const p of pads) {
+      const pc = (p.x1 + p.x2) / 2;
+      // distance on a wrapping world
+      d = Math.min(d, Math.min(Math.abs(x - pc), W - Math.abs(x - pc)));
+    }
+    if (d > bestD) { bestD = d; bestX = x; }
+  }
+  spawnX = bestX;
+
+  // stars
+  const srand = mulberry32(cfg.seed * 3 + 17);
+  stars = [];
+  const starCount = Math.floor(W * H / 4200);
+  for (let i = 0; i < starCount; i++) {
+    stars.push({
+      x: srand() * W,
+      y: srand() * H * 0.85,
+      r: 0.4 + srand() * 1.5,
+      b: 0.25 + srand() * 0.75,
+      tw: srand() * Math.PI * 2,
+      tws: 0.8 + srand() * 4.2,
+    });
+  }
+}
+
+function terrainYAt(x) {
+  if (terrain.length < 2) return null;
+  const segW = terrain[1].x - terrain[0].x;
+  const i = Math.floor(x / segW);
+  if (i < 0 || i >= terrain.length - 1) return null;
+  const t = (x - terrain[i].x) / segW;
+  return terrain[i].y + (terrain[i + 1].y - terrain[i].y) * t;
+}
+
+/* =========================================================
+   LANDER
+   ========================================================= */
+function resetLander() {
+  lander.x = spawnX + (Math.random() - 0.5) * 40;
+  lander.y = Math.max(H * 0.05, Math.min(H * 0.10, (terrainYAt(spawnX) ?? H) - H * 0.25));
+  lander.vx = (Math.random() - 0.5) * 30;
+  lander.vy = 10;
+  lander.angle = 0;
+  lander.angVel = 0;
+  lander.thrusting = 0;
+  lander.alive = true;
+  lander.landed = false;
+}
+
+function landerPoints() {
+  // ship geometry in local coords (classic LM-ish shape)
+  const s = lander.size;
+  return {
+    body: [
+      [-0.6*s, -0.9*s], [0.6*s, -0.9*s], [0.9*s, -0.3*s], [0.9*s, 0.3*s],
+      [0.6*s, 0.7*s], [-0.6*s, 0.7*s], [-0.9*s, 0.3*s], [-0.9*s, -0.3*s], [-0.6*s, -0.9*s]
+    ],
+    cabin: [
+      [-0.35*s, -0.9*s], [0, -1.45*s], [0.35*s, -0.9*s]
+    ],
+    legL: [[-0.6*s, 0.7*s], [-1.0*s, 1.35*s]],
+    legR: [[0.6*s, 0.7*s], [1.0*s, 1.35*s]],
+    footL: [[-1.25*s, 1.35*s], [-0.75*s, 1.35*s]],
+    footR: [[0.75*s, 1.35*s], [1.25*s, 1.35*s]],
+    nozzle: [[-0.3*s, 0.7*s], [-0.18*s, 1.05*s], [0.18*s, 1.05*s], [0.3*s, 0.7*s]],
+  };
+}
+
+function transformPoint(px, py) {
+  const cos = Math.cos(lander.angle), sin = Math.sin(lander.angle);
+  return [
+    lander.x + px * cos - py * sin,
+    lander.y + px * sin + py * cos
+  ];
+}
+
+function drawLander() {
+  if (!lander.alive) return;
+  const pts = landerPoints();
+  ctx.save();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.4;
+  ctx.lineJoin = 'round';
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = 3;
+  const drawPoly = (poly, close) => {
+    ctx.beginPath();
+    poly.forEach((p, i) => {
+      const [x, y] = transformPoint(p[0], p[1]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    if (close) ctx.closePath();
+    ctx.stroke();
+  };
+  drawPoly(pts.body);
+  drawPoly(pts.cabin);
+  drawPoly(pts.legL); drawPoly(pts.legR);
+  drawPoly(pts.footL); drawPoly(pts.footR);
+  drawPoly(pts.nozzle);
+  ctx.restore();
+}
+
+function landerFeetWorld() {
+  const s = lander.size;
+  return [transformPoint(-1.0*s, 1.35*s), transformPoint(1.0*s, 1.35*s)];
+}
+
+/* =========================================================
+   INPUT — keyboard (WASD + arrows + space) & invisible touch
+   ========================================================= */
+const keys = {};
+window.addEventListener('keydown', e => {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  keys[e.code] = true;
+  handleAnyPress(null, null, e.code);
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// Invisible touch zones:
+//   left third of screen  = rotate left
+//   right third of screen = rotate right
+//   middle third          = thrust
+// (also: any touch on top 20% = thrust, for two-thumb play)
+const touches = new Map();
+function touchControls() {
+  let left = false, right = false, thrust = false;
+  for (const [, t] of touches) {
+    if (t.x < W / 3) left = true;
+    else if (t.x > W * 2 / 3) right = true;
+    else thrust = true;
+  }
+  return { left, right, thrust };
+}
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+  const t0 = e.changedTouches[0];
+  handleAnyPress(t0 ? t0.clientX : null, t0 ? t0.clientY : null, null);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (touches.has(t.identifier)) touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+  }
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) touches.delete(t.identifier);
+}, { passive: false });
+canvas.addEventListener('touchcancel', e => {
+  for (const t of e.changedTouches) touches.delete(t.identifier);
+});
+canvas.addEventListener('mousedown', e => handleAnyPress(e.clientX, e.clientY, null));
+
+function handleAnyPress(px, py, code) {
+  ensureAudio();
+  startThrust();
+  if (game.state === ST_TITLE) {
+    // difficulty selection first, then anything else starts the game
+    if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') {
+      game.difficulty = { Digit1: 0, Digit2: 1, Digit3: 2 }[code];
+      sfxBeep(660);
+      startGame();
+      return;
+    }
+    if (code === 'KeyA' || code === 'ArrowLeft') {
+      game.difficulty = (game.difficulty + DIFFS.length - 1) % DIFFS.length;
+      sfxBeep(520, 0.05, 0.08);
+      return;
+    }
+    if (code === 'KeyD' || code === 'ArrowRight') {
+      game.difficulty = (game.difficulty + 1) % DIFFS.length;
+      sfxBeep(520, 0.05, 0.08);
+      return;
+    }
+    // tap on the difficulty row selects (nearest option) without starting
+    if (px !== null && diffRowY > 0 && Math.abs(py - (diffRowY + 8)) < 34) {
+      const spacing = Math.min(W / 36, 15) * 7;
+      let nearest = 0, nd = Infinity;
+      for (let i = 0; i < DIFFS.length; i++) {
+        const d = Math.abs(px - (W / 2 + (i - 1) * spacing));
+        if (d < nd) { nd = d; nearest = i; }
+      }
+      if (nd < spacing * 0.55) {
+        game.difficulty = nearest;
+        sfxBeep(520, 0.05, 0.08);
+        return;
+      }
+    }
+    startGame();
+  } else if (game.state === ST_GAMEOVER || game.state === ST_WIN) {
+    if (game.stateTime > 1.2) {
+      game.state = ST_TITLE;
+      game.stateTime = 0;
+      sfxBeep(440);
+    }
+  }
+}
+
+/* =========================================================
+   GAME FLOW
+   ========================================================= */
+function startGame() {
+  game.level = 1;
+  game.score = 0;
+  game.lives = 3;
+  loadLevel(1);
+  sfxBeep(880, 0.1, 0.12);
+}
+function loadLevel(n) {
+  game.level = n;
+  cfg = levelConfig(n);
+  generateTerrain();
+  resetLander();
+  lander.maxFuel = Math.round(cfg.fuel * DIFFS[game.difficulty].fuel);
+  lander.fuel = lander.maxFuel;
+  particles.length = 0;
+  zoom = 1;
+  game.state = ST_LEVELINTRO;
+  game.stateTime = 0;
+}
+function respawn() {
+  resetLander();
+  lander.fuel = lander.maxFuel;
+  particles.length = 0;
+  zoom = 1;
+  game.state = ST_LEVELINTRO;
+  game.stateTime = 0;
+}
+
+function doCrash() {
+  lander.alive = false;
+  game.state = ST_CRASHED;
+  game.stateTime = 0;
+  game.lives--;
+  game.shake = 1;
+  setThrustLevel(0);
+  sfxExplosion();
+  // big white explosion — many circles
+  burst(lander.x, lander.y, 60, 30, 260, 0.8, 3.5, 0.5, 1.6, 60);
+  burst(lander.x, lander.y, 25, 10, 90, 2, 6, 0.8, 2.2, 30);
+  // debris sparks
+  for (let i = 0; i < 22; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 60 + Math.random() * 220;
+    spawnParticle(lander.x, lander.y, Math.cos(a)*s, Math.sin(a)*s - 60,
+      1 + Math.random() * 1.6, 0.6 + Math.random() * 1.4, 0.9, true, 160);
+  }
+}
+
+function doLand(pad) {
+  lander.landed = true;
+  lander.vx = 0; lander.vy = 0; lander.angVel = 0;
+  game.state = ST_LANDED;
+  game.stateTime = 0;
+  setThrustLevel(0);
+  sfxThud();
+  sfxLand();
+  const fuelBonus = Math.round(lander.fuel * 0.5);
+  const padScore = 250 * pad.mult;
+  game.score += padScore + fuelBonus;
+  game.padBonus = pad.mult;
+  game.landMsg = 'THE EAGLE HAS LANDED';
+  if (game.score > game.hi) {
+    game.hi = game.score;
+    localStorage.setItem('llhi', String(game.hi));
+  }
+  // landing dust — soft white puffs outward along ground
+  const [fl, fr] = landerFeetWorld();
+  for (const f of [fl, fr]) {
+    for (let i = 0; i < 18; i++) {
+      const dir = f === fl ? -1 : 1;
+      spawnParticle(f[0], f[1],
+        dir * (20 + Math.random() * 90), -(5 + Math.random() * 30),
+        0.5 + Math.random() * 0.9, 0.8 + Math.random() * 2.4,
+        0.25 + Math.random() * 0.5, true, 50);
+    }
+  }
+  setTimeout(() => sfxFanfare(), 500);
+}
+
+/* =========================================================
+   UPDATE
+   ========================================================= */
+function updatePlay(dt) {
+  const tc = touchControls();
+  const rotL = keys['KeyA'] || keys['ArrowLeft'] || tc.left;
+  const rotR = keys['KeyD'] || keys['ArrowRight'] || tc.right;
+  const thr = keys['KeyW'] || keys['Space'] || keys['ArrowUp'] || tc.thrust;
+
+  // rotation
+  const ROT = 3.1;
+  if (rotL) { lander.angVel -= ROT * dt * 2.2; if (Math.random() < 0.3) rcsPuff(1); }
+  if (rotR) { lander.angVel += ROT * dt * 2.2; if (Math.random() < 0.3) rcsPuff(-1); }
+  lander.angVel *= Math.pow(0.05, dt); // damping
+  lander.angle += lander.angVel * dt;
+
+  // thrust
+  const targetThrust = (thr && lander.fuel > 0) ? 1 : 0;
+  lander.thrusting += (targetThrust - lander.thrusting) * Math.min(1, dt * 12);
+  if (targetThrust > 0) {
+    lander.fuel = Math.max(0, lander.fuel - dt * 60);
+  }
+  setThrustLevel(lander.thrusting * (lander.fuel > 0 ? 1 : 0));
+
+  const THRUST_ACC = cfg.gravity * 2.35;
+  const ax = Math.sin(lander.angle) * THRUST_ACC * lander.thrusting + cfg.wind;
+  const ay = -Math.cos(lander.angle) * THRUST_ACC * lander.thrusting + cfg.gravity;
+  lander.vx += ax * dt;
+  lander.vy += ay * dt;
+  lander.x += lander.vx * dt;
+  lander.y += lander.vy * dt;
+
+  // wrap horizontally (classic feel)
+  if (lander.x < -20) lander.x = W + 20;
+  if (lander.x > W + 20) lander.x = -20;
+  if (lander.y < -60) { lander.y = -60; lander.vy = Math.max(lander.vy, 0); }
+
+  // exhaust particles
+  if (lander.thrusting > 0.15 && lander.fuel > 0) {
+    const count = Math.round(lander.thrusting * 4);
+    for (let i = 0; i < count; i++) {
+      const [ex, ey] = transformPoint((Math.random()-0.5) * 0.4 * lander.size, 1.15 * lander.size);
+      const spread = (Math.random() - 0.5) * 0.7;
+      const speed = 90 + Math.random() * 160;
+      // exhaust flows along the ship's local "down" axis, rotated by its angle
+      spawnParticle(ex, ey,
+        -Math.sin(lander.angle + spread) * speed + lander.vx * 0.5,
+        Math.cos(lander.angle + spread) * speed + lander.vy * 0.5,
+        0.25 + Math.random() * 0.45,
+        0.6 + Math.random() * 2.2,
+        0.5 + Math.random() * 0.5,
+        true, 0);
+    }
+  }
+
+  // low fuel warning
+  if (lander.fuel > 0 && lander.fuel < lander.maxFuel * 0.2) {
+    lowFuelTimer -= dt;
+    if (lowFuelTimer <= 0) { sfxWarn(); lowFuelTimer = 0.7; }
+  }
+
+  // collision
+  const [fl, fr] = landerFeetWorld();
+  const gyC = terrainYAt(lander.x);
+  const gyL = terrainYAt(fl[0]);
+  const gyR = terrainYAt(fr[0]);
+  const hit =
+    (gyL !== null && fl[1] >= gyL) ||
+    (gyR !== null && fr[1] >= gyR) ||
+    (gyC !== null && lander.y + lander.size * 0.7 >= gyC);
+
+  if (hit) {
+    // on a pad?
+    const pad = pads.find(p => fl[0] >= p.x1 - 2 && fr[0] <= p.x2 + 2);
+    const slowEnough = Math.abs(lander.vy) <= cfg.maxLandVy && Math.abs(lander.vx) <= cfg.maxLandVx;
+    const upright = Math.abs(normalizeAngle(lander.angle)) <= cfg.maxLandAngle;
+    if (pad && slowEnough && upright) {
+      // snap to pad
+      lander.y = pad.y - 1.35 * lander.size;
+      lander.angle = 0;
+      doLand(pad);
+    } else {
+      doCrash();
+    }
+  }
+}
+
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function rcsPuff(dir) {
+  // small side puff at top of ship
+  const [px, py] = transformPoint(dir * 0.7 * lander.size, -0.9 * lander.size);
+  spawnParticle(px, py,
+    dir * (40 + Math.random() * 50) * Math.cos(lander.angle),
+    dir * (40 + Math.random() * 50) * Math.sin(lander.angle),
+    0.15 + Math.random() * 0.2, 0.5 + Math.random() * 1.2,
+    0.4 + Math.random() * 0.4, true, 0);
+  if (Math.random() < 0.4) sfxRcs();
+}
+
+function update(dt) {
+  game.stateTime += dt;
+  game.shake = Math.max(0, game.shake - dt * 2);
+  updateZoom(dt);
+  updateParticles(dt);
+
+  switch (game.state) {
+    case ST_LEVELINTRO:
+      if (game.stateTime > 1.8) { game.state = ST_PLAY; }
+      break;
+    case ST_PLAY:
+      updatePlay(dt);
+      break;
+    case ST_LANDED:
+      if (game.stateTime > 2.8) {
+        if (game.level >= MAX_LEVEL) {
+          game.state = ST_WIN; game.stateTime = 0;
+          sfxFanfare(); setTimeout(sfxFanfare, 600);
+        } else {
+          loadLevel(game.level + 1);
+        }
+      }
+      break;
+    case ST_CRASHED:
+      if (game.stateTime > 2.6) {
+        if (game.lives <= 0) {
+          game.state = ST_GAMEOVER; game.stateTime = 0;
+        } else {
+          respawn();
+        }
+      }
+      break;
+    case ST_TITLE: {
+      // ambient drifting star dust on title
+      if (Math.random() < 0.12) {
+        spawnParticle(Math.random() * W, H + 5,
+          (Math.random() - 0.5) * 8, -(4 + Math.random() * 14),
+          6 + Math.random() * 6, 0.4 + Math.random() * 1.2,
+          0.15 + Math.random() * 0.35, true, 0);
+      }
+      break;
+    }
+    case ST_WIN: {
+      // celebration bursts
+      if (Math.random() < 0.05) {
+        burst(Math.random() * W, Math.random() * H * 0.5, 24, 20, 130, 0.6, 2.6, 0.6, 1.6, 40);
+        sfxBeep(400 + Math.random() * 800, 0.08, 0.05);
+      }
+      break;
+    }
+  }
+}
+
+/* =========================================================
+   DRAWING
+   ========================================================= */
+let time = 0;
+let diffRowY = 0;   // y of the difficulty row on the title screen (for tap hit-testing)
+
+/* ---------------------------------------------------------
+   PRECISION ZOOM CAMERA — zooms in on the lander when it
+   gets close to the surface, like the 1979 arcade original.
+   --------------------------------------------------------- */
+let zoom = 1;
+const ZOOM_MAX = 2.4, ZOOM_NEAR = 70, ZOOM_FAR = 280;
+
+function landerAltitude() {
+  const gy = terrainYAt(lander.x);
+  return gy === null ? 9999 : gy - lander.y - lander.size * 1.35;
+}
+function targetZoom() {
+  if (game.state !== ST_PLAY && game.state !== ST_LANDED && game.state !== ST_CRASHED) return 1;
+  const alt = landerAltitude();
+  if (alt >= ZOOM_FAR) return 1;
+  if (alt <= ZOOM_NEAR) return ZOOM_MAX;
+  const t = (ZOOM_FAR - alt) / (ZOOM_FAR - ZOOM_NEAR);
+  return 1 + (ZOOM_MAX - 1) * t * t * (3 - 2 * t); // smoothstep
+}
+function updateZoom(dt) {
+  zoom += (targetZoom() - zoom) * Math.min(1, dt * 2.5);
+}
+// world transform: camera centered on the lander, clamped to bounds
+function applyCamera() {
+  const z = zoom;
+  const ax = W / 2, ay = H * 0.52;               // screen anchor
+  let camX = Math.max(ax / z, Math.min(W - (W - ax) / z, lander.x));
+  let camY = Math.max(ay / z, Math.min(H - (H - ay) / z, lander.y));
+  ctx.translate(ax, ay);
+  ctx.scale(z, z);
+  ctx.translate(-camX, -camY);
+  // keep line work crisp instead of fat when zoomed
+  return z;
+}
+
+function drawStars() {
+  ctx.fillStyle = '#fff';
+  for (const s of stars) {
+    // deeper twinkle, plus an occasional bright glint
+    let tw = 0.35 + 0.65 * Math.sin(time * s.tws + s.tw);
+    const glint = Math.sin(time * s.tws * 0.31 + s.tw * 3);
+    if (glint > 0.985) tw = 1.6;
+    ctx.globalAlpha = Math.min(1, Math.max(0.04, s.b * tw));
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, glint > 0.985 ? s.r * 1.6 : s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawTerrain() {
+  if (!terrain.length) return;
+  // solid black mountain body — masks out stars behind the terrain
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  terrain.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+  ctx.lineTo(terrain[terrain.length - 1].x, H + 400);
+  ctx.lineTo(terrain[0].x, H + 400);
+  ctx.closePath();
+  ctx.fill();
+  // stroked ridge line on top
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.4;
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = 2;
+  ctx.beginPath();
+  terrain.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // pads: thicker line + blinking multiplier
+  for (const pad of pads) {
+    const blink = 0.55 + 0.45 * Math.sin(time * 5);
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad.x1, pad.y + 2);
+    ctx.lineTo(pad.x2, pad.y + 2);
+    ctx.stroke();
+    drawText('×' + pad.mult, (pad.x1 + pad.x2) / 2, pad.y + 10, 9, { align: 'center', alpha: blink });
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1.4;
+}
+
+function drawHUD() {
+  const s = 11;
+  const lh = s * 1.9;
+  let yy = 16;
+  drawText('SCORE ' + String(game.score).padStart(6, '0'), 14, yy, s); yy += lh;
+  drawText('HI    ' + String(game.hi).padStart(6, '0'), 14, yy, s, { alpha: 0.7 }); yy += lh;
+  drawText('LEVEL ' + game.level + '/15', 14, yy, s); yy += lh;
+
+  // lives as little lander icons
+  for (let i = 0; i < game.lives; i++) {
+    const lx = 20 + i * 22, ly = yy + 8;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(lx - 5, ly + 4); ctx.lineTo(lx - 3, ly - 3); ctx.lineTo(lx + 3, ly - 3);
+    ctx.lineTo(lx + 5, ly + 4);
+    ctx.moveTo(lx - 3, ly - 3); ctx.lineTo(lx, ly - 7); ctx.lineTo(lx + 3, ly - 3);
+    ctx.stroke();
+  }
+
+  // right side: telemetry
+  const rx = W - 14;
+  yy = 16;
+  const fuelPct = lander.fuel / lander.maxFuel;
+  const fuelBlink = fuelPct < 0.2 ? (Math.sin(time * 10) > 0 ? 1 : 0.25) : 1;
+  drawText('FUEL', rx - 90, yy, s, { alpha: 0.7 });
+  // fuel bar (vector rectangle)
+  ctx.globalAlpha = fuelBlink;
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(rx - 52, yy, 52, s);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(rx - 52, yy, 52 * Math.max(0, fuelPct), s);
+  ctx.globalAlpha = 1;
+  yy += lh;
+
+  const vSpeed = Math.abs(lander.vy);
+  const hSpeed = Math.abs(lander.vx);
+  const vOk = vSpeed <= cfg.maxLandVy, hOk = hSpeed <= cfg.maxLandVx;
+  drawText('VSPD ' + vSpeed.toFixed(0).padStart(3, ' ') + (vOk ? '' : '!'), rx, yy, s, { align: 'right', alpha: vOk ? 0.85 : (Math.sin(time*8) > 0 ? 1 : 0.3) }); yy += lh;
+  drawText('HSPD ' + hSpeed.toFixed(0).padStart(3, ' ') + (hOk ? '' : '!'), rx, yy, s, { align: 'right', alpha: hOk ? 0.85 : (Math.sin(time*8) > 0 ? 1 : 0.3) }); yy += lh;
+  const alt = Math.max(0, ((terrainYAt(lander.x) ?? H) - lander.y - lander.size * 1.35));
+  drawText('ALT  ' + alt.toFixed(0).padStart(4, ' '), rx, yy, s, { align: 'right', alpha: 0.85 });
+}
+
+function drawTitle() {
+  const cx = W / 2;
+  const ts = Math.min(W / 16, 42);
+  drawText('LOONAR', cx, H * 0.18, ts, { align: 'center', glow: 8, lineWidth: ts / 8 });
+  drawText('LANDER', cx, H * 0.18 + ts * 1.5, ts, { align: 'center', glow: 8, lineWidth: ts / 8 });
+  drawText('1979', cx, H * 0.18 + ts * 3.4, ts * 0.5, { align: 'center', alpha: 0.6 });
+
+  // difficulty selector
+  const ds = Math.min(W / 36, 15);
+  diffRowY = H * 0.55;
+  drawText('DIFFICULTY', cx, diffRowY - ds * 2.1, ds * 0.62, { align: 'center', alpha: 0.5 });
+  const spacing = ds * 7;
+  for (let i = 0; i < DIFFS.length; i++) {
+    const ox = cx + (i - 1) * spacing;
+    const sel = i === game.difficulty;
+    drawText(DIFFS[i].name, ox, diffRowY, ds, { align: 'center', alpha: sel ? 1 : 0.35, glow: sel ? 6 : 0 });
+    if (sel) {
+      const w = textWidth(DIFFS[i].name, ds);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(ox - w / 2 - ds * 0.7, diffRowY - ds * 0.5, w + ds * 1.4, ds * 2);
+    }
+  }
+
+  const blink = Math.sin(time * 3.5) > -0.2;
+  if (blink) drawText('PRESS ANY KEY OR TAP TO START', cx, H * 0.66, Math.min(W/40, 14), { align: 'center' });
+
+  const is = Math.min(W / 52, 10);
+  const iy = H * 0.735;
+  drawText('A/D OR LEFT/RIGHT TOUCH : ROTATE', cx, iy, is, { align: 'center', alpha: 0.55 });
+  drawText('W/SPACE OR MIDDLE TOUCH : THRUST', cx, iy + is * 2.2, is, { align: 'center', alpha: 0.55 });
+  drawText('LAND GENTLY ON FLAT PADS ×2 ×3 ×4', cx, iy + is * 4.4, is, { align: 'center', alpha: 0.55 });
+  drawText('HI SCORE ' + String(game.hi).padStart(6, '0'), cx, H * 0.86, is, { align: 'center', alpha: 0.4 });
+  drawText('CODE BY FELIX SCHMIDT', cx, H * 0.86 + is * 2.4, is * 0.85, { align: 'center', alpha: 0.3 });
+  drawText('MUSIC BY SPHERIC LOUNGE - ALBEDO MAIN BEAM', cx, H * 0.86 + is * 4.4, is * 0.85, { align: 'center', alpha: 0.3 });
+
+  // little demo lander drifting
+  const dx = cx + Math.sin(time * 0.6) * W * 0.25;
+  const dy = H * 0.45 + Math.sin(time * 0.9) * 12;
+  ctx.save();
+  ctx.translate(dx - lander.x, dy - lander.y);
+  const oldAngle = lander.angle;
+  lander.angle = Math.sin(time * 0.7) * 0.2;
+  drawLander();
+  lander.angle = oldAngle;
+  ctx.restore();
+  // its exhaust
+  if (Math.random() < 0.5) {
+    spawnParticle(dx, dy + 14, (Math.random()-0.5)*20, 40 + Math.random()*60,
+      0.3 + Math.random()*0.3, 0.5 + Math.random()*1.5, 0.3 + Math.random()*0.4, true, 0);
+  }
+}
+
+/* ---------------------------------------------------------
+   ROTATING 3D WIREFRAME CUBE — shown over the game-over
+   screen. Plain rotation matrices + perspective projection,
+   drawn with the same white vector strokes as everything.
+   --------------------------------------------------------- */
+function drawCube(cx, cy, size, t) {
+  const rx = t * 0.7, ry = t * 1.1, rz = t * 0.35;
+  const sinX = Math.sin(rx), cosX = Math.cos(rx);
+  const sinY = Math.sin(ry), cosY = Math.cos(ry);
+  const sinZ = Math.sin(rz), cosZ = Math.cos(rz);
+  const pts = [];
+  for (let i = 0; i < 8; i++) {
+    let x = (i & 1) ? 1 : -1;
+    let y = (i & 2) ? 1 : -1;
+    let z = (i & 4) ? 1 : -1;
+    // rotate X
+    let y1 = y * cosX - z * sinX, z1 = y * sinX + z * cosX;
+    // rotate Y
+    let x2 = x * cosY + z1 * sinY, z2 = -x * sinY + z1 * cosY;
+    // rotate Z
+    let x3 = x2 * cosZ - y1 * sinZ, y3 = x2 * sinZ + y1 * cosZ;
+    // perspective
+    const p = 3.4 / (z2 + 3.4);
+    pts.push([cx + x3 * p * size, cy + y3 * p * size, z2]);
+  }
+  ctx.save();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.3;
+  ctx.lineJoin = 'round';
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = 4;
+  for (let a = 0; a < 8; a++) {
+    for (const b of [a ^ 1, a ^ 2, a ^ 4]) {
+      if (b <= a) continue;
+      // edges further away drawn dimmer for depth
+      ctx.globalAlpha = 0.45 + 0.55 * (1 - ((pts[a][2] + pts[b][2]) / 2 + 1) / 2);
+      ctx.beginPath();
+      ctx.moveTo(pts[a][0], pts[a][1]);
+      ctx.lineTo(pts[b][0], pts[b][1]);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawStateOverlays() {
+  const cx = W / 2, cy = H / 2;
+  const bs = Math.min(W / 24, 26);
+  const ss = Math.min(W / 44, 13);
+
+  if (game.state === ST_LEVELINTRO) {
+    const a = Math.min(1, game.stateTime * 2);
+    drawText('LEVEL ' + game.level, cx, cy - bs, bs, { align: 'center', alpha: a, glow: 6 });
+    let info = 'GRAVITY ' + cfg.gravity.toFixed(0);
+    if (cfg.wind !== 0) info += '  WIND ' + cfg.wind.toFixed(0);
+    drawText(info, cx, cy + bs * 0.6, ss, { align: 'center', alpha: a * 0.7 });
+  }
+  if (game.state === ST_LANDED) {
+    drawText(game.landMsg, cx, cy - bs * 1.4, bs * 0.8, { align: 'center', glow: 6 });
+    drawText('PAD BONUS ×' + game.padBonus + '  FUEL BONUS ' + Math.round(lander.fuel * 0.5), cx, cy, ss, { align: 'center', alpha: 0.8 });
+  }
+  if (game.state === ST_CRASHED) {
+    if (game.stateTime > 0.5) {
+      drawText('YOU CRASHED', cx, cy - bs, bs, { align: 'center', glow: 8 });
+      if (game.lives > 0) drawText(game.lives + (game.lives === 1 ? ' SHIP' : ' SHIPS') + ' REMAINING', cx, cy + bs * 0.4, ss, { align: 'center', alpha: 0.7 });
+    }
+  }
+  if (game.state === ST_GAMEOVER) {
+    drawCube(cx, cy - bs * 4.2, bs * 1.15, time);
+    drawText('GAME OVER', cx, cy - bs * 1.6, bs, { align: 'center', glow: 10 });
+    drawText('FINAL SCORE ' + game.score, cx, cy, ss, { align: 'center', alpha: 0.8 });
+    if (game.stateTime > 1.2 && Math.sin(time * 3.5) > -0.2)
+      drawText('TAP OR PRESS KEY', cx, cy + bs * 1.4, ss, { align: 'center', alpha: 0.6 });
+  }
+  if (game.state === ST_WIN) {
+    drawText('MISSION COMPLETE', cx, cy - bs * 2, bs * 0.9, { align: 'center', glow: 10 });
+    drawText('ALL 15 LANDINGS ACHIEVED', cx, cy - bs * 0.4, ss, { align: 'center', alpha: 0.8 });
+    drawText('FINAL SCORE ' + game.score, cx, cy + bs * 0.6, ss, { align: 'center', alpha: 0.8 });
+    if (game.stateTime > 1.2 && Math.sin(time * 3.5) > -0.2)
+      drawText('TAP OR PRESS KEY', cx, cy + bs * 2, ss, { align: 'center', alpha: 0.6 });
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  if (game.shake > 0) {
+    ctx.translate((Math.random() - 0.5) * game.shake * 14, (Math.random() - 0.5) * game.shake * 14);
+  }
+
+  drawStars();
+
+  if (game.state === ST_TITLE) {
+    drawParticles();
+    drawTitle();
+  } else {
+    // world layer under precision-zoom camera
+    ctx.save();
+    applyCamera();
+    drawTerrain();
+    drawParticles();
+    drawLander();
+    ctx.restore();
+    // screen-space layer
+    drawHUD();
+    drawStateOverlays();
+  }
+
+  // scanline-ish CRT vignette flicker (very subtle, still B/W)
+  ctx.restore();
+}
+
+/* =========================================================
+   MAIN LOOP
+   ========================================================= */
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.05) dt = 0.05;
+  time += dt;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// title screen needs stars even before first level load
+cfg = levelConfig(1);
+generateTerrain();
+resetLander();
+window.addEventListener('resize', () => { generateTerrain(); });
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
